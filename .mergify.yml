@@ -6,8 +6,8 @@ pull_request_rules:
       - '#approved-reviews-by>=1'
       - "#changes-requested-reviews-by=0"
       - base=develop
-      - status-success=build
-      - status-success=Docker (test runner)
+      - check-success=build
+      - check-success=Docker (test runner)
     actions:
       merge:
         method: rebase
