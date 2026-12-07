@@ -18,7 +18,7 @@ repos:
         - id: check-added-large-files
         - id: check-merge-conflict
     -   repo: https://github.com/pylint-dev/pylint
-        rev: v4.1.5  # Use the sha / tag you want to point at
+        rev: v4.2.0b1  # Use the sha / tag you want to point at
         hooks:
         -   id: pylint
     - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -28,7 +28,7 @@ repos:
         args: [--fix, --show-fixes, --output-format, grouped]
       - id: ruff-format
     - repo: https://github.com/astral-sh/uv-pre-commit
-      rev: 0.13.10
+      rev: 0.13.13
       hooks:
         # Ensure uv.lock is up-to-date if pyproject.toml has changed
         - id: uv-lock
