@@ -334,8 +334,8 @@ class Datacube:
 
             See :meth:`list_products` for the list of products with their names and properties.
 
-            A product name or list of names must be supplied unless search is bypassed all together by supplying an explicit
-            list of datasets.
+            A product name or list of names MUST be supplied unless you bypass
+            the search by supplying an explicit list of datasets.
 
             The ``measurements`` argument is a list of measurement names, as listed in :meth:`list_measurements`.
             If not provided, all measurements for the product will be returned::
