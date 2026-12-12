@@ -60,20 +60,14 @@ Run the integration tests::
 
 Note: if moto-based AWS-mock tests fail, you may need to unset all AWS environment variables.
 
-To build the documentation, install Apple's Command Line Tools if needed to
-provide ``make``::
+Install GNU Make and Pandoc using `Homebrew <https://brew.sh/>`_::
 
-    xcode-select --install
+    brew install make pandoc
 
-Once the installation finishes, install Pandoc using
-`Homebrew <https://brew.sh/>`_::
-
-    brew install pandoc
-
-Build the documentation::
+Build the documentation using Homebrew's ``gmake`` command::
 
     pip install --upgrade -e '.' --group doc
     cd docs
-    make html
+    gmake html
 
 Then open :file:`build/html/index.html` in your browser to view the Documentation.
