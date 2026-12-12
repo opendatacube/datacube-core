@@ -284,7 +284,7 @@ class Datacube:
     #: pylint: disable=too-many-arguments, too-many-locals
     def load(
         self,
-        product: str | None = None,
+        product: str | list[str] | None = None,
         measurements: str | list[str] | None = None,
         output_crs: MaybeCRS = None,
         resolution: (
@@ -325,9 +325,16 @@ class Datacube:
 
                 product = "ls5_ndvi_albers"
 
+            To load matching datasets from several products, pass their names as a list::
+
+                product = ["ga_s2am_fmc", "ga_s2bm_fmc", "ga_s2cm_fmc"]
+
+            Choose products that share the measurements you want to load. The first matching
+            dataset's product supplies the measurement definitions for the load.
+
             See :meth:`list_products` for the list of products with their names and properties.
 
-            A product name MUST be supplied unless search is bypassed all together by supplying an explicit
+            A product name or list of names must be supplied unless search is bypassed all together by supplying an explicit
             list of datasets.
 
             The ``measurements`` argument is a list of measurement names, as listed in :meth:`list_measurements`.
@@ -431,7 +438,7 @@ class Datacube:
             ambiguity.
 
         :param product:
-            The name of the product to be loaded. Either ``product`` or ``datasets`` must be supplied
+            A product name or list of product names. Either ``product`` or ``datasets`` must be supplied.
 
         :param measurements:
             Measurements name or list of names to be included, as listed in :meth:`list_measurements`.
