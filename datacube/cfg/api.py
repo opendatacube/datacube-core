@@ -95,9 +95,9 @@ class ODCConfig:
            slightly from datacube 1.8.x.
         3) The default config search path (i.e. .cfg._DEFAULT_CONFIG_SEARCH_PATH)
 
-        If no config file is found at any of the paths in active path list, use the default configuration
-        at , or if no such config file exists, use the default configuration (.cfg._DEFAULT_CONF). Configuration
-        files may be in ini or yaml format. Environment variable overrides ARE applied.
+        Configuration files may be in INI or YAML format. If no file is found on the active search
+        path, use the built-in default configuration. Environment variable overrides apply in
+        either case.
 
         Otherwise, user may supply one (and only one) of the following:
 
