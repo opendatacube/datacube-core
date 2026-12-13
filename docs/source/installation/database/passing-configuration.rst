@@ -168,8 +168,9 @@ a BASH backquote string::
 2c. As a string, via an Environment Variable
 ++++++++++++++++++++++++++++++++++++++++++++
 
-If you do not pass raw configuration via Python (2a) or the CLI (2b), you can set
-:envvar:`ODC_CONFIG` to the full contents of a configuration file:
+If raw configuration has not been passed in through Python (2a) or the CLI (2b),
+then the contents of a configuration file can be written in full to the
+:envvar:`ODC_CONFIG` environment variable:
 
 .. code-block:: console
 
@@ -218,7 +219,8 @@ side by side:
 3c. Specifying in the CLI
 +++++++++++++++++++++++++
 
-Use ``-E`` or ``--env`` to select the active environment in the ``datacube`` CLI.
+The active environment can be selected with the ``-E`` or ``--env`` option to the ``datacube``
+CLI tool.
 
 CLI commands that require more than one environment will have a second option for the second argument.
 Refer to the ``--help`` text for more information.
@@ -228,8 +230,9 @@ Refer to the ``--help`` text for more information.
 
 .. envvar:: ODC_ENVIRONMENT
 
-   If you do not select an environment in Python (3b) or the CLI (3c),
-   you can set it with :envvar:`ODC_ENVIRONMENT`.
+   If not explicitly specified through Python (3b) or the CLI (3c), the active
+   environment can be specified with the :envvar:`ODC_ENVIRONMENT` environment
+   variable.
 
 .. _generic-environment-variables:
 
