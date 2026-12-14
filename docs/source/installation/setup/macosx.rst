@@ -60,12 +60,14 @@ Run the integration tests::
 
 Note: if moto-based AWS-mock tests fail, you may need to unset all AWS environment variables.
 
-Build the documentation::
+Install GNU Make and Pandoc using `Homebrew <https://brew.sh/>`_::
+
+    brew install make pandoc
+
+Build the documentation using Homebrew's ``gmake`` command::
 
     pip install --upgrade -e '.' --group doc
     cd docs
-    sudo apt install make
-    sudo apt install pandoc
-    make html
+    gmake html
 
 Then open :file:`build/html/index.html` in your browser to view the Documentation.
