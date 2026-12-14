@@ -102,7 +102,7 @@ raised if none can be read.
 
 .. envvar:: ODC_CONFIG_PATH
 
-   If config paths have not been passed in through methods 2a. or 2b. above,
+   If config paths have not been passed in through Python (1b) or the CLI (1c),
    then they can be read from the :envvar:`ODC_CONFIG_PATH` environment
    variable, in a UNIX Path-style colon separated list::
 
@@ -168,8 +168,8 @@ a BASH backquote string::
 2c. As a string, via an Environment Variable
 ++++++++++++++++++++++++++++++++++++++++++++
 
-If raw configuration has not been passed in via methods 1a. or 1b.
-above, then the contents of a configuration file can be written in full to the
+If raw configuration has not been passed in through Python (2a) or the CLI (2b),
+then the contents of a configuration file can be written in full to the
 :envvar:`ODC_CONFIG` environment variable:
 
 .. code-block:: console
@@ -219,7 +219,7 @@ side by side:
 3c. Specifying in the CLI
 +++++++++++++++++++++++++
 
-The active environment can be selected in Python with the ``-E`` or ``--env`` option to the ``datacube``
+The active environment can be selected with the ``-E`` or ``--env`` option to the ``datacube``
 CLI tool.
 
 CLI commands that require more than one environment will have a second option for the second argument.
@@ -230,8 +230,8 @@ Refer to the ``--help`` text for more information.
 
 .. envvar:: ODC_ENVIRONMENT
 
-   If not explicitly specified via methods 3a. and 3b. above, the active
-   environment can be specified with the ``$ODC_ENVIRONMENT`` environment
+   If not explicitly specified through Python (3b) or the CLI (3c), the active
+   environment can be specified with the :envvar:`ODC_ENVIRONMENT` environment
    variable.
 
 .. _generic-environment-variables:
@@ -251,7 +251,7 @@ E.g. to override the :confval:`db_password` field in the ``main`` environment,
 set the ``$ODC_MAIN_DB_PASSWORD`` environment variable.
 
 Environment variable overrides are **NOT** applied to environments defined in
-raw configuration that was passed in `explicitly as a string or dictionary <Raw configuration>`_.
+raw configuration that was passed in `explicitly as a string or dictionary <Raw configuration_>`_.
 
 
 4a. Dynamic Environments
