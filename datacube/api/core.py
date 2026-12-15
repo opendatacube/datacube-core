@@ -325,12 +325,14 @@ class Datacube:
 
                 product = "ls5_ndvi_albers"
 
-            To load matching datasets from several products, pass their names as a list::
+            To load matching datasets from several products, pass their names
+            as a list::
 
                 product = ["ga_s2am_fmc", "ga_s2bm_fmc", "ga_s2cm_fmc"]
 
-            Choose products that share the measurements you want to load. The first matching
-            dataset's product supplies the measurement definitions for the load.
+            Choose products that share the measurements you want to load. The first
+            matching dataset's product supplies the measurement definitions
+            for the load.
 
             See :meth:`list_products` for the list of products with their names and properties.
 
