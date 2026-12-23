@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
 from functools import cached_property
+from threading import RLock
 from typing import Any, TypeAlias, override
 
 from sqlalchemy import and_, cast, func
@@ -50,6 +51,17 @@ class RangeBoundType(Enum):
 
     def __bool__(self) -> bool:
         return self != self.NORMAL_FIELD
+
+
+class _LockedCachedProperty[T](cached_property[T]):
+    """A cached_property locked with an RLock. No lock after cache is populated."""
+
+    _lock = RLock()
+
+    @override
+    def __get__(self, instance: Any, owner: type | None = None) -> T:  # type: ignore[override]
+        with self._lock:
+            return super().__get__(instance, owner)
 
 
 class PgField(Field):
@@ -107,7 +119,7 @@ class PgField(Field):
         # Default do nothing (eg. string datatypes)
         return value
 
-    @cached_property
+    @_LockedCachedProperty
     def search_index_table(self) -> FromClause:
         if self.indexed or self.bound:
             search_table = search_field_index_map[self.type_name]
@@ -116,7 +128,7 @@ class PgField(Field):
             )
         return self.select_alchemy_table
 
-    @cached_property
+    @_LockedCachedProperty
     def dataset_join_args(self) -> DatasetJoinArgs:
         if self.indexed or self.bound:
             return (
@@ -196,7 +208,7 @@ class NativeField(PgField):
         return expression.label(self.name)  # type: ignore[union-attr]
 
     @override
-    @cached_property
+    @_LockedCachedProperty
     def dataset_join_args(self) -> DatasetJoinArgs:
         if self.join_clause is None:
             return super().dataset_join_args
