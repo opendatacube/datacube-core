@@ -163,6 +163,8 @@ def format_test(start_out, end_out) -> Range:
     )
 
 
+TZ_MINUS_5 = datetime.timezone(datetime.timedelta(hours=-5))
+
 testdata = [
     (
         (datetime.datetime(2008, 1, 1), datetime.datetime(2008, 1, 10)),
@@ -259,6 +261,17 @@ testdata = [
             "2008-01-01T00:00:00",
             datetime.datetime.now().strftime("%Y-%m-%dT23:59:59.999999"),
         ),
+    ),
+    (
+        ("2008-01-01T10:00:00+10:00", "2008-01-01T12:00:00+10:00"),
+        format_test("2008-01-01T00:00:00", "2008-01-01T02:00:00.999999"),
+    ),
+    (
+        (
+            datetime.datetime(2008, 1, 1, 10, tzinfo=TZ_MINUS_5),
+            datetime.datetime(2008, 1, 1, 12, tzinfo=TZ_MINUS_5),
+        ),
+        format_test("2008-01-01T15:00:00", "2008-01-01T17:00:00.999999"),
     ),
     (
         (None, "2008"),

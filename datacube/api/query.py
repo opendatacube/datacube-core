@@ -347,6 +347,8 @@ def _time_to_search_dims(time_range) -> Range | datetime.datetime:
             tr_end = tr_end.isoformat()
         # get end of period to ensure range is inclusive
         end = pandas.Period(tr_end).end_time.to_pydatetime()
+        # pandas.Period drops the UTC offset, put it back
+        end = end.replace(tzinfo=pandas_to_datetime(tr_end).tzinfo)
 
         tr = Range(tz_aware(start), tz_aware(end))
         if start == end:
