@@ -80,6 +80,7 @@ dev = [
     # Test requirements
     'hypothesis',
     'moto>=5.0',
+    'psycopg[c]',
     'pytest',
     'pytest-cov',
     'pytest-httpserver',
