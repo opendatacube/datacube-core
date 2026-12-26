@@ -16,12 +16,14 @@ from typing import Any
 import pytest
 import yaml
 from antimeridian import FixWindingWarning
-from odc.geo import CRS
+from sqlalchemy import text
 
 import datacube.scripts.cli_app
 import datacube.scripts.search_tool
 from datacube import Datacube
 from datacube.cfg.opt import _DEFAULT_DB_USER
+from datacube.drivers.postgis.sql import SCHEMA_NAME as POSTGIS_SCHEMA
+from datacube.drivers.postgres.sql import SCHEMA_NAME as POSTGRES_SCHEMA
 from datacube.index.exceptions import NoProductsWarning, QueryTimeout
 from datacube.model import Not, Range
 from datacube.testutils import suppress_deprecations
@@ -32,6 +34,8 @@ from .search_utils import _cli_csv_search, _csv_search_raw, _load_product_query
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from datacube.cfg import ODCEnvironment
+    from datacube.drivers.postgis import PostGisDb
+    from datacube.drivers.postgres import PostgresDb
     from datacube.index import Index
     from datacube.model import Dataset
 
@@ -91,14 +95,12 @@ def test_search_dataset_equals_eo3(index: Index, ls8_eo3_dataset: Dataset) -> No
 
 def test_search_with_query_timeout(
     cfg_env: ODCEnvironment,
+    uninitialised_postgres_db: PostgresDb | PostGisDb,
     index: Index,
     ls8_eo3_dataset: Dataset,
     ls8_eo3_dataset2: Dataset,
     ls8_eo3_dataset3: Dataset,
     ls8_eo3_dataset4: Dataset,
-    africa_eo3_dataset: Dataset,
-    africa_eo3_dataset2: Dataset,
-    s1_eo3_dataset: Dataset,
 ) -> None:
     # Confirm things work without timeout
     datasets = list(
@@ -119,37 +121,40 @@ def test_search_with_query_timeout(
         )
     )
     assert len(datasets) == 4
-    cfg_env._normalised["db_query_timeout"] = 1
+    cfg_env._normalised["db_query_timeout"] = 100
     dc = Datacube(env=cfg_env, validate_connection=False)
-    # We use search_by_metadata because it does not use indexes and times out more easily
-    # We attempt 20 times because sometimes it manages to succeed even with the minimum timeout.
-    seen_timeout = False
-    no_timeouts = 0
-    while no_timeouts < 20:
-        try:
-            # Try a few different queries. Hopefully at least one is slow.
-            ids = set()
-            gen = dc.index.datasets.search_by_metadata(
-                metadata={"product": {"name": ls8_eo3_dataset.product.name}}
+    schema = (
+        POSTGIS_SCHEMA
+        if uninitialised_postgres_db.driver_name == "postgis"
+        else POSTGRES_SCHEMA
+    )
+    with (
+        uninitialised_postgres_db._engine.connect().execution_options(
+            isolation_level="READ COMMITTED"
+        ) as connection,
+        connection.begin(),
+    ):
+        # Lock the table to ensure a timeout for the search operations.
+        connection.execute(
+            text(f"LOCK TABLE {schema}.dataset IN ACCESS EXCLUSIVE MODE")
+        )
+        with pytest.raises(QueryTimeout, match="statement timeout"):
+            list(
+                dc.index.datasets.search_by_metadata(
+                    metadata={"product": {"name": ls8_eo3_dataset.product.name}}
+                )
             )
-            for ds in gen:
-                ids.add(ds.id)
-            gen = dc.index.datasets.search(
-                platform="landsat-8",
-                time=Range(
-                    datetime.datetime(2013, 1, 1, 23, 0, 0),
-                    datetime.datetime(2017, 1, 12, 23, 59, 59),
-                ),
-                product=africa_eo3_dataset.product.name,
+        with pytest.raises(QueryTimeout, match="statement timeout"):
+            list(
+                dc.index.datasets.search(
+                    platform="landsat-8",
+                    time=Range(
+                        datetime.datetime(2013, 1, 1, 23, 0, 0),
+                        datetime.datetime(2017, 1, 12, 23, 59, 59),
+                    ),
+                    product=ls8_eo3_dataset.product.name,
+                )
             )
-            for ds in gen:
-                ids.add(ds.id)
-            dc.index.datasets.spatial_extent(ids, crs=CRS("epsg:4326"))
-            no_timeouts += 1
-        except QueryTimeout:
-            seen_timeout = True
-            break
-    assert seen_timeout, "No timeouts seen in 20 attempts"
 
 
 def test_search_dataset_range_eo3(
