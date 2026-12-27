@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from odc.geo import XY, Resolution
     from odc.geo.crs import MaybeCRS
     from odc.geo.geom import Geometry
+    from odc.geo.gridspec import GridSpec as GeoGridSpec
     from odc.geo.warp import Resampling
     from odc.loader.types import FuserFunc, ReaderDriverSpec
     from pandas import DataFrame
@@ -626,7 +627,11 @@ class Datacube:
             resolution = _handle_legacy_resolution(resolution)
 
         load_hints = datacube_product.load_hints()
-        grid_spec = None if load_hints is not None else datacube_product.grid_spec
+        grid_spec = (
+            datacube_product.grid_spec
+            if like is None and output_crs is None and not load_hints
+            else None
+        )
 
         geobox = output_geobox(
             like=like,
@@ -1308,7 +1313,7 @@ def output_geobox(
         | None
     ) = None,
     align: XY[float] | Iterable[float] | None = None,
-    grid_spec: GridSpec | None = None,
+    grid_spec: GridSpec | GeoGridSpec | None = None,
     load_hints: Mapping[str, Any] | None = None,
     datasets: Iterable[Dataset] | None = None,
     geopolygon: Geometry | None = None,
