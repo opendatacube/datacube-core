@@ -370,7 +370,7 @@ def test_measurement_equality() -> None:
     assert m1 != g1
 
 
-@pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL))
+@pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
 def test_measurement_pickling(protocol) -> None:
     m = Measurement(canonical_name="s", name="t", dtype="uint8", nodata=255, units="1")
 
