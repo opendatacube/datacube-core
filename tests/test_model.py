@@ -22,6 +22,7 @@ from datacube.model import (
 from datacube.storage import measurement_paths
 from datacube.testutils import (
     mk_sample_dataset,
+    mk_sample_eo,
     mk_sample_product,
     suppress_deprecations,
 )
@@ -371,14 +372,32 @@ def test_measurement_equality() -> None:
 
 
 @pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
-def test_measurement_pickling(protocol) -> None:
+def test_pickling(protocol: int) -> None:
+    def roundtrip(obj):
+        return pickle.loads(pickle.dumps(obj, protocol=protocol))
+
     m = Measurement(canonical_name="s", name="t", dtype="uint8", nodata=255, units="1")
+    assert roundtrip(m) == m
 
-    serialised_m = pickle.dumps(m, protocol=protocol)
+    # Equality only compares names, so check the contents as well.
+    mt = mk_sample_eo("eo")
+    mt.id = 3
+    restored_mt = roundtrip(mt)
+    assert restored_mt == mt
+    assert restored_mt.id == mt.id
+    assert restored_mt.definition == mt.definition
+    assert "time" in mt.dataset_fields
+    assert restored_mt.dataset_fields.keys() == mt.dataset_fields.keys()
+    assert restored_mt.all_dataset_fields.keys() == mt.all_dataset_fields.keys()
 
-    restored_m = pickle.loads(serialised_m)
-
-    assert m == restored_m
+    ds = mk_sample_dataset([{"name": "a"}], timestamp="2018-07-19")
+    restored_ds = roundtrip(ds)
+    assert restored_ds == ds
+    assert restored_ds.uri == ds.uri
+    assert restored_ds.metadata_doc == ds.metadata_doc
+    assert restored_ds.product.definition == ds.product.definition
+    assert ds.time is not None
+    assert restored_ds.time == ds.time
 
 
 def test_output_geobox_load_hints() -> None:

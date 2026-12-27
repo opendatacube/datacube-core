@@ -12,16 +12,26 @@ from uuid import UUID
 import numpy as np
 import pytest
 import xarray as xr
+from odc.geo import resyx_
+from odc.geo.geom import box
 
 from datacube import Datacube
-from datacube.api.core import _calculate_chunk_sizes, output_geobox
+from datacube.api.core import (
+    _calculate_chunk_sizes,
+    output_geobox,
+    per_band_load_data_settings,
+)
 from datacube.api.query import GroupBy
+from datacube.migration import ODC2DeprecationWarning
+from datacube.model import Measurement
 from datacube.testutils import mk_sample_dataset, suppress_deprecations
 from datacube.testutils.geom import AlbersGS
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    from odc.geo import Resolution
 
     from datacube.model import Dataset
 
@@ -138,6 +148,30 @@ def test_dask_chunks() -> None:
         _calculate_chunk_sizes(sources, geobox, {"zz": 1})
 
 
+@pytest.mark.parametrize(
+    ("resampling", "expected"),
+    [
+        ("cubic", {"a": "cubic", "b": "cubic"}),
+        ({"a": "cubic", "b": "average"}, {"a": "cubic", "b": "average"}),
+        ({"a": "cubic", "*": "average"}, {"a": "cubic", "b": "average"}),
+    ],
+)
+@pytest.mark.parametrize("as_mapping", [False, True])
+def test_per_band_resampling(
+    resampling: str | dict[str, str], expected: dict[str, str], as_mapping: bool
+) -> None:
+    bands = {
+        name: Measurement(name=name, dtype="int16", nodata=-999, units="1")
+        for name in ("a", "b")
+    }
+    result = per_band_load_data_settings(
+        bands if as_mapping else list(bands.values()), resampling=resampling
+    )
+    assert {m.name: m["resampling_method"] for m in result} == expected
+    # Ensure we didn't modify the product's measurements.
+    assert all("resampling_method" not in m for m in bands.values())
+
+
 def test_index_validation() -> None:
     index = MagicMock()
     with pytest.raises(ValueError) as e:
@@ -183,3 +217,24 @@ def test_output_geobox() -> None:
     gbox = output_geobox(like=legacy_gbox)
     assert gbox == odc_gbox
     assert isinstance(gbox.crs, ODCGeoCRS)
+
+
+@pytest.mark.parametrize(
+    ("resolution", "expected"),
+    [
+        ((-15, 15), resyx_(-15, 15)),
+        ((-10, 20), resyx_(-10, 20)),
+        ([15], resyx_(-15, 15)),
+    ],
+)
+def test_output_geobox_legacy_resolution(
+    resolution: tuple[int, int] | list[int | float], expected: Resolution
+) -> None:
+    with pytest.warns(ODC2DeprecationWarning, match="tuples or lists for resolution"):
+        gbox = output_geobox(
+            output_crs="EPSG:3577",
+            resolution=resolution,
+            geopolygon=box(0, 0, 600, 300, "EPSG:3577"),
+        )
+
+    assert gbox.resolution == expected
