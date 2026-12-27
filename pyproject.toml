@@ -71,11 +71,10 @@ netcdf = ['netcdf4']
 # orjson = ['orjson']
 postgres = ['psycopg2']
 psycopg3 = ['psycopg']
-scikit-image = ['scikit-image']
 
 [dependency-groups]
 dev = [
-    'datacube[netcdf,postgres,psycopg3,s3,scikit-image]',
+    'datacube[netcdf,postgres,psycopg3,s3]',
     'click!=8.4.0',  # ClickRunner tests failing with 8.4.0
     # Test requirements
     'hypothesis',
