@@ -290,6 +290,9 @@ def test_has_dataset(index: Index, ls8_eo3_dataset: Dataset) -> None:
     assert index.datasets.bulk_has(
         [str(ls8_eo3_dataset.id), "f226a278-e422-11e6-b501-185e0f80a5c0"]
     ) == [True, False]
+    assert index.datasets.bulk_has(
+        i for i in (ls8_eo3_dataset.id, "f226a278-e422-11e6-b501-185e0f80a5c0")
+    ) == [True, False]
 
 
 def test_get_dataset(index: Index, ls8_eo3_dataset: Dataset) -> None:
