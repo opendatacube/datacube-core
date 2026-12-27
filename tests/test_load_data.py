@@ -2,9 +2,11 @@
 #
 # Copyright (c) 2015-2026 ODC Contributors
 # SPDX-License-Identifier: Apache-2.0
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Never
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -15,7 +17,9 @@ from datacube.api.query import query_group_by
 from datacube.testutils import (
     gen_tiff_dataset,
     mk_sample_dataset,
+    mk_sample_product,
     mk_test_image,
+    suppress_deprecations,
 )
 from datacube.testutils.io import (
     adder_fuser,
@@ -496,6 +500,59 @@ def test_missing_file_handling() -> None:
     with pytest.raises(IOError):  # noqa: SIM117
         with ignore_exceptions_if(True, (ValueError, ArithmeticError)):
             rio_slurp("no-such-file.tiff")
+
+
+@pytest.mark.parametrize(
+    "tile",
+    [
+        {"tile_size": {"x": 60_000, "y": 60_000}},
+        {"tile_shape": {"x": 4000, "y": 4000}},
+    ],
+    ids=["tile_size", "tile_shape"],
+)
+def test_load_uses_product_grid_spec(
+    tmp_path: Path, tile: dict[str, dict[str, int]]
+) -> None:
+    nodata = -999
+    aa = mk_test_image(96, 64, "int16", nodata=nodata)
+    ds, geobox = gen_tiff_dataset(
+        [SimpleNamespace(name="aa", values=aa, nodata=nodata)],
+        tmp_path,
+        resolution=(15, -15),
+        offset=(11230, 1381110),
+    )
+    # The image is offset by 10m in x from a 15m grid starting at 0, so the
+    # loaded pixels only match if the origin of the grid is respected.
+    ds.product = mk_sample_product(
+        "with_grid_spec",
+        measurements=[("aa", "int16", nodata)],
+        storage={
+            "crs": str(geobox.crs),
+            "resolution": {"x": 15, "y": -15},
+            "origin": {"x": 10, "y": 0},
+            **tile,
+        },
+    )
+    assert ds.product.load_hints() == {}
+
+    index = MagicMock()
+    index.environment = {"skip_broken_datasets": False}
+    dc = Datacube(index=index)
+
+    # Must run before the load below, since the product caches its grid_spec.
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="Call to deprecated class GridSpec")
+        dc.load(datasets=[ds], like=geobox)
+        dc.load(datasets=[ds], output_crs=geobox.crs, resolution=15)
+
+    with suppress_deprecations():
+        warnings.filterwarnings(
+            "error", message="The use of tuples or lists for resolution"
+        )
+        data = dc.load(datasets=[ds])
+
+    assert data.odc.geobox == geobox
+    np.testing.assert_array_equal(data.aa.values[0], aa)
 
 
 def test_native_load(tmpdir) -> None:
