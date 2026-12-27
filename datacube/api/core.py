@@ -1345,7 +1345,12 @@ def output_geobox(
         # specification from grid_spec
         crs = grid_spec.crs
         if resolution is None:
-            resolution = grid_spec.resolution
+            # Avoid legacy GridSpec resolution deprecation warning.
+            resolution = (
+                resyx_(*grid_spec.resolution)
+                if isinstance(grid_spec.resolution, tuple)
+                else grid_spec.resolution
+            )
         align = align or grid_spec.alignment
     else:
         raise ValueError(
