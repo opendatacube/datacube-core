@@ -256,7 +256,7 @@ class PostgresDb:
                 connection.close()
 
     def give_me_a_connection(self) -> Connection:
-        return self._engine.connect()
+        return self._engine.connect().execution_options(preserve_rowcount=True)
 
     @classmethod
     def get_dataset_fields(

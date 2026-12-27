@@ -324,7 +324,7 @@ class PostGisDb:
     def _give_me_a_connection(self) -> Connection:
         # A Raw connection outside the pool, caller is responsible for closing.
         # (Used by transaction API)
-        return self._engine.connect()
+        return self._engine.connect().execution_options(preserve_rowcount=True)
 
     @classmethod
     def get_dataset_fields(

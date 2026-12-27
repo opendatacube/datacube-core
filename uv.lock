@@ -1022,7 +1022,7 @@ requires-dist = [
     { name = "rasterio", specifier = ">=1.4.4" },
     { name = "scikit-image", marker = "extra == 'scikit-image'" },
     { name = "shapely", specifier = ">=2.0,!=2.2.0" },
-    { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "sqlalchemy", specifier = ">=2.0.28" },
     { name = "toolz" },
     { name = "xarray", specifier = ">=0.9" },
 ]

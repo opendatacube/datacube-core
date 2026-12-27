@@ -32,7 +32,7 @@ dependencies:
   - python-dateutil
   - pyyaml
   - rasterio >=1.4.4
-  - sqlalchemy >=2.0
+  - sqlalchemy >=2.0.28
   - alembic
   - GeoAlchemy2 >= 0.17.0
   - xarray >=0.9
