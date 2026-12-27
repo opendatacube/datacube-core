@@ -25,6 +25,7 @@ from odc.loader import (
     reader_driver,
     resolve_chunk_shape,
 )
+from rasterio.warp import Resampling
 
 from . import BandInfo
 
@@ -101,11 +102,17 @@ def driver_based_load(
         if geobox.crs is None
         else {"crs": str(geobox.crs), "grid_mapping": "spatial_ref"}
     )
+    resampling = {
+        m.name: method
+        if isinstance(method := m.get("resampling_method") or "nearest", str)
+        else Resampling(method).name
+        for m in measurements
+    }
     load_cfg = {
         m.name: RasterLoadParams(
             m.dtype,
             m.nodata,
-            resampling=m.get("resampling", "nearest"),
+            resampling=resampling[m.name],
             fail_on_error=fail_on_error,
             dims=tuple(m.get("dims", ())),
             meta=RasterBandMetadata(attrs=m.dataarray_attrs() | global_attrs),
