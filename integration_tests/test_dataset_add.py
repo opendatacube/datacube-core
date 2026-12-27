@@ -10,8 +10,10 @@ import math
 import pytest
 import toolz
 import yaml
+from odc.geo import CRS
 
 from datacube.index.hl import Doc2Dataset
+from datacube.model import Range
 from datacube.scripts.dataset import _resolve_uri
 from datacube.testutils import (
     dataset_maker,
@@ -19,10 +21,12 @@ from datacube.testutils import (
     load_dataset_definition,
     write_files,
 )
-from datacube.utils import SimpleDocNav
+from datacube.utils import SimpleDocNav, json
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from datacube.index import Index
     from datacube.model import MetadataType
 
@@ -450,18 +454,45 @@ def test_dataset_add_stac_relative_links(
 )
 @pytest.mark.parametrize("db_tz", ("UTC",))
 def test_dataset_add_stac_lineage(
-    index, clirunner, ls8_stac_doc, ls8_stac_lvl1_doc, eo3_products
+    index, clirunner, ls8_stac_doc, ls8_stac_lvl1_doc, eo3_products, tmp_path: Path
 ) -> None:
     l1_metadata, l1_path = ls8_stac_lvl1_doc
     r = clirunner(["dataset", "add", l1_path])
     assert r.exit_code == 0, f"Output: {r.output}"
-    ds = index.datasets.get(l1_metadata["id"])
-    assert ds is not None
+    l1_ds = index.datasets.get(l1_metadata["id"])
+    assert l1_ds is not None
 
     ls8_metadata, path = ls8_stac_doc
 
-    r = clirunner(["dataset", "add", path])
-    assert r.exit_code == 0, f"Output: {r.output}"
+    epsg3577 = CRS("EPSG:3577")
+    if index.supports_spatial_indexes:
+        index.create_spatial_index(epsg3577, True)
+
+    # Same ID as l1_ds, but different content.
+    l1_metadata["properties"]["eo:cloud_cover"] = 1.0
+    changed_l1_path = tmp_path / "changed_l1_stac.json"
+    changed_l1_path.write_text(json.dumps(l1_metadata))
+    for paths in ([str(changed_l1_path), path], [str(changed_l1_path)]):
+        r = clirunner(["dataset", "add", *paths])
+        assert r.exit_code == 0, f"Output: {r.output}"
+        stored = index.datasets.get(l1_ds.id)
+        assert stored is not None
+        assert stored.metadata_doc == l1_ds.metadata_doc
+        for cloud_cover, expected in (
+            (Range(0.0, 2.0), []),
+            (Range(40.0, 45.0), [l1_ds.id]),
+        ):
+            found = index.datasets.search(
+                product=l1_ds.product.name, cloud_cover=cloud_cover
+            )
+            assert [ds.id for ds in found] == expected
+        if index.supports_spatial_indexes:
+            assert index.datasets.spatial_extent([l1_ds.id], epsg3577) is None
+            assert (
+                index.datasets.spatial_extent([ls8_metadata["id"]], epsg3577)
+                is not None
+            )
+        assert f"Dataset {l1_ds.id} is already in the database" in r.output
 
     ds = index.datasets.get(ls8_metadata["id"], include_sources=True)
     assert ds is not None

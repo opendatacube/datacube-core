@@ -274,16 +274,25 @@ class DatasetResource(AbstractDatasetResource, IndexResourceAddIn):
                     {"dataset_ref": dsid, "search_key": fname, "search_val": fval}
                 )
         with self._db_connection(transaction=True) as connection:
-            if batch.datasets:
-                b_added, b_skipped = connection.insert_dataset_bulk(batch.datasets)
-            else:
-                b_added, b_skipped = 0, 0
+            inserted = (
+                connection.insert_dataset_bulk(batch.datasets)
+                if batch.datasets
+                else set()
+            )
+            b_added = len(inserted)
+            b_skipped = len(batch.datasets) - b_added
             for crs in crses:
-                crs_values = batch.spatial_indexes[crs]
+                crs_values = [
+                    v
+                    for v in batch.spatial_indexes[crs]
+                    if v["dataset_ref"] in inserted
+                ]
                 if crs_values:
                     connection.insert_dataset_spatial_bulk(crs, crs_values)
-            for search_type, search_values in batch.search_indexes.items():
-                connection.insert_dataset_search_bulk(search_type, search_values)
+            for search_type, values in batch.search_indexes.items():
+                search_values = [v for v in values if v["dataset_ref"] in inserted]
+                if search_values:
+                    connection.insert_dataset_search_bulk(search_type, search_values)
             if archive_less_mature is not None:
                 for ds in self.bulk_get(dsids):
                     self.archive_less_mature(ds, archive_less_mature)
