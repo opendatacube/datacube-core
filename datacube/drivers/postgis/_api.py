@@ -768,6 +768,7 @@ class PostgisDbAPI:
         # TODO
         if "time" in [f.name for f in match_fields]:
             yield from self.get_duplicates_with_time(match_fields, expressions)
+            return
 
         group_expressions = tuple(f.alchemy_expression for f in match_fields)
         join_tables = PostgisDbAPI._join_tables(expressions, match_fields)
