@@ -928,7 +928,7 @@ class PostgisDbAPI:
             ).where(~func.upper_inf(time_range_select.c.time_period))
         ).alias("time_ranges")
 
-        count_query = select(func.count("*"))
+        count_query = select(func.count("*")).select_from(Dataset)
         join_tables = self._join_tables(expressions)
         for joins in join_tables:
             count_query = count_query.join(*joins)

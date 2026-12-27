@@ -1162,6 +1162,17 @@ def test_count_time_groups(index: Index, ls8_eo3_dataset: Dataset) -> None:
             1,
         ),
     ]
+    assert (
+        list(
+            index.datasets.count_product_through_time(
+                "1 day",
+                product=ls8_eo3_dataset.product.name,
+                region_code=ls8_eo3_dataset.metadata.region_code,
+                time=Range(timeline[0][0].begin, timeline[1][0].end),
+            )
+        )
+        == timeline
+    )
 
 
 def test_count_time_groups_cli(clirunner: Any, ls8_eo3_dataset: Dataset) -> None:
