@@ -79,6 +79,29 @@ def test_legacy_location_behaviour(index: Index, ls8_eo3_dataset) -> None:
         assert ls8_eo3_dataset is not None
         assert ls8_eo3_dataset.uri is None
         assert index.datasets.get_location(ls8_eo3_dataset.id) is None
+        index.datasets.add_location(ls8_eo3_dataset.id, "file:/tmp/foo")
+    _check_update_location(index, ls8_eo3_dataset, "file:/tmp/foo")
+
+
+def _check_update_location(index: Index, dataset: Dataset, location: str) -> None:
+    # Metadata is updated and the stored location kept without a uri.
+    doc = {**dataset.metadata_doc, "extra": 1}
+    for _ in ("changed", "unchanged"):
+        index.datasets.update(Dataset(dataset.product, doc))
+        stored = index.datasets.get(dataset.id)
+        assert stored is not None
+        assert stored.metadata_doc["extra"] == 1
+        assert stored.uri == location
+
+    # A failing location update rolls back the metadata.
+    with pytest.raises(ValueError):
+        index.datasets.update(
+            Dataset(dataset.product, {**doc, "more": 2}, uri="not-a-uri")
+        )
+    stored = index.datasets.get(dataset.id)
+    assert stored is not None
+    assert "more" not in stored.metadata_doc
+    assert stored.uri == location
 
 
 @pytest.mark.parametrize("datacube_env_name", ("postgis", "postgis3"))
@@ -116,6 +139,7 @@ def test_postgis_no_multiple_locations(index: Index, ls8_eo3_dataset) -> None:
             index.datasets.add_location(ls8_eo3_dataset.id, "s3:/bucket/hole/straw.axe")
 
         assert index.datasets.get_archived_locations(ls8_eo3_dataset.id) == []
+    _check_update_location(index, ls8_eo3_dataset, "file:/tmp/foo")
 
 
 def test_dataset_tuple_uris(ls8_eo3_product) -> None:

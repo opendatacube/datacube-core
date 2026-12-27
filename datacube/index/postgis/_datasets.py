@@ -423,14 +423,15 @@ class DatasetResource(AbstractDatasetResource, IndexResourceAddIn):
                 raise ValueError(f"Failed to update dataset {dataset.id}...")
             transaction.update_spindex(dsids=[dataset.id])
             transaction.update_search_index(dsids=[dataset.id])
+            self._ensure_new_locations(dataset, transaction=transaction)
             if archive_less_mature is not None:
                 self.archive_less_mature(dataset, archive_less_mature)
-
-        self._ensure_new_locations(dataset)
 
         return dataset
 
     def _ensure_new_locations(self, dataset, transaction=None) -> None:
+        if dataset.uri is None:
+            return
         if transaction:
             transaction.insert_dataset_location(dataset.id, dataset.uri)
         else:
