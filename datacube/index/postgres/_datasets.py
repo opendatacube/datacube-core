@@ -145,6 +145,7 @@ class DatasetResource(AbstractDatasetResource, IndexResourceAddIn):
 
         :param ids_: list of dataset ids
         """
+        ids_ = list(ids_)
         with self._db_connection() as connection:
             existing = set(connection.datasets_intersection(ids_))
 
