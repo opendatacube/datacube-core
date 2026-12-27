@@ -357,7 +357,10 @@ def test_transactions_api_ctx_mgr(
         assert index.datasets.get(ds1.id) is None
         index.datasets.add(ds1, with_lineage=False)
         assert index.datasets.get(ds1.id) is not None
-    assert index.datasets.get(ds1.id) is not None
+    indexed_ds1 = index.datasets.get(ds1.id)
+    assert indexed_ds1 is not None
+    assert indexed_ds1.uri == ds1.uri
+    assert [ds.id for ds in index.datasets.search(platform="landsat-8")] == [ds1.id]
     with index.transaction() as trans:
         index.datasets.add(ds2, with_lineage=False)
         assert index.datasets.get(ds2.id) is not None
@@ -496,6 +499,7 @@ def test_get_missing_things(index: Index) -> None:
 @pytest.mark.parametrize("datacube_env_name", ("datacube", "datacube3"))
 def test_index_dataset_with_sources(index: Index, default_metadata_type) -> None:
     type_ = index.products.add_document(_pseudo_telemetry_dataset_type)
+    assert type_ is not None
 
     parent_doc = _telemetry_dataset.copy()
     parent = Dataset(type_, parent_doc, None, sources={})
@@ -519,6 +523,28 @@ def test_index_dataset_with_sources(index: Index, default_metadata_type) -> None
     parent_doc["platform"] = {"code": "LANDSAT_9"}
     index.datasets.add(child, with_lineage=True)
     index.datasets.add(child, with_lineage=False)
+
+
+@pytest.mark.parametrize("db_tz", ("UTC",))
+@pytest.mark.parametrize("datacube_env_name", ("datacube", "datacube3"))
+def test_index_dataset_with_sources_in_transaction(
+    index: Index, default_metadata_type: MetadataType
+) -> None:
+    type_ = index.products.add_document(_pseudo_telemetry_dataset_type)
+    assert type_ is not None
+    parent = Dataset(type_, _telemetry_dataset.copy(), None, sources={})
+    child_doc = _telemetry_dataset.copy()
+    child_doc["lineage"] = {"source_datasets": {"source": _telemetry_dataset}}
+    child_doc["id"] = "051a003f-5bba-43c7-b5f1-7f1da3ae9cfb"
+    child = Dataset(type_, child_doc, sources={"source": parent})
+
+    with index.transaction():
+        index.datasets.add(child)
+
+    indexed_child = index.datasets.get(child.id, include_sources=True)
+    assert indexed_child is not None
+    assert indexed_child.sources is not None
+    assert [ds.id for ds in indexed_child.sources.values()] == [parent.id]
 
 
 @pytest.mark.parametrize("datacube_env_name", ("postgis", "postgis3"))
