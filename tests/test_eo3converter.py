@@ -493,6 +493,7 @@ def test_s1_nrb(s1_nrb_stac, s1_nrb_product, without_aws_env) -> None:
     with moto.mock_aws():
         stac_ds = load(
             [dc_stac],
+            bands=["VV_gamma0"],
             crs="EPSG:32753",
             resolution=20,
             bbox=(137.26307, -7.45486, 137.32457, -7.41362),
