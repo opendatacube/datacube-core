@@ -363,3 +363,27 @@ def test_query_issue_1146() -> None:
 def test_query_multiple_products(mock_index) -> None:
     q = Query(index=mock_index, product=["ls5_nbar_albers", "ls7_nbar_albers"])
     assert q.product == ["ls5_nbar_albers", "ls7_nbar_albers"]
+
+
+def test_query_like_xarray() -> None:
+    import xarray as xr
+    from affine import Affine
+    from odc.geo.geobox import GeoBox
+    from odc.geo.xr import xr_coords
+
+    gbox = GeoBox((2, 2), Affine(1, 0, 10, 0, -1, 20), "EPSG:4326")
+    times = np.array(["2020-01-01", "2020-01-03"], dtype="datetime64[ns]")
+    coords = {"time": times, **xr_coords(gbox, "spatial_ref")}
+    array = xr.DataArray(
+        np.ones((2, 2, 2)), dims=("time", *gbox.dimensions), coords=coords
+    )
+    # A Dataset with no data variables is falsy but still has bounds
+    coords_only = xr.Dataset(coords=coords)
+
+    for like in (array, coords_only):
+        query = Query(product="example", like=like)
+        assert query.geopolygon is not None
+        assert query.geopolygon.boundingbox == gbox.extent.boundingbox
+        begin, end = query.search["time"]
+        assert begin == datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC)
+        assert end.date() == datetime.date(2020, 1, 3)
