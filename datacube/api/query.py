@@ -173,7 +173,7 @@ class Query:
         for key in remaining_keys:
             self.search.update(_values_to_search(**{key: search_terms[key]}))
 
-        if like:
+        if like is not None:
             assert self.geopolygon is None, (
                 "'like' with other spatial bounding parameters is not supported"
             )
