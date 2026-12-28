@@ -815,6 +815,13 @@ def test_search_returning_rows_eo3(
     assert len(results) == 1
     assert 1.31 < results[0].cloud_shadow < 1.32  # type: ignore[attr-defined]
 
+    # Custom offsets must not leak into later searches.
+    results = list(
+        index.datasets.search_returning(("id", "cloud_shadow"), platform="landsat-8")
+    )
+    assert results
+    assert getattr(results[0], "cloud_shadow", None) is None
+
     # A second dataset already has a location:
     results = set(
         index.datasets.search_returning(
