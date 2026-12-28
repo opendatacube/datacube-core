@@ -7,7 +7,7 @@ from collections.abc import Callable, Generator
 from functools import wraps
 from typing import Any, TypeAlias, cast
 
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, InternalError, OperationalError
 
 from datacube.index.exceptions import QueryTimeout
 
@@ -30,6 +30,16 @@ except ImportError:
         pass
 
 
+def _is_timeout(e: DBAPIError) -> bool:
+    # Timeouts normally manifest as SQLAlchemy OperationalError, wrapping a psycopg(2)
+    # QueryCanceled exception.
+    if isinstance(e.orig, (QueryCanceled2, QueryCanceled3)):
+        return True
+    # If GEOS is interrupted, PostGIS can report a generic internal error instead,
+    # so only the message identifies it.
+    return isinstance(e, InternalError) and "InterruptedException" in str(e.orig)
+
+
 def catch_generator_timeout(gen: G) -> G:
     """
     Decorator to catch postgresql exceptions from query timeouts in a Generator function, and raise a QueryTimeout
@@ -39,9 +49,8 @@ def catch_generator_timeout(gen: G) -> G:
     def timeout_wrapper(*args: Any, **kwargs: Any) -> Generator[Any]:
         try:
             yield from gen(*args, **kwargs)
-        except OperationalError as e:
-            # Timeouts manifest as SQLA OperationalError, wrapping a psycopg(2) QueryCanceled exception
-            if isinstance(e.orig, (QueryCanceled2, QueryCanceled3)):
+        except (OperationalError, InternalError) as e:
+            if _is_timeout(e):
                 raise QueryTimeout(str(e)) from None
             raise
 
@@ -57,9 +66,8 @@ def catch_timeout(func: F) -> F:
     def timeout_wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
             return func(*args, **kwargs)
-        except OperationalError as e:
-            # Timeouts manifest as SQLA OperationalError, wrapping a psycopg(2) QueryCanceled exception
-            if isinstance(e.orig, (QueryCanceled2, QueryCanceled3)):
+        except (OperationalError, InternalError) as e:
+            if _is_timeout(e):
                 raise QueryTimeout(str(e)) from None
             raise
 
