@@ -208,10 +208,7 @@ def test_db_init(clirunner, index) -> None:
         assert not has_schema(index._db._engine, SCHEMA_NAME)
 
     # Run on an empty database.
-    if index._db.driver_name == "postgis":
-        result = clirunner(["-E", "postgis", "system", "init"])
-    else:
-        result = clirunner(["system", "init"])
+    result = clirunner(["system", "init"])
 
     assert "Created." in result.output
 

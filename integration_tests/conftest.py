@@ -8,12 +8,13 @@ Common methods for index integration tests.
 
 from __future__ import annotations
 
-import gc
 import itertools
 import os
 import warnings
+from contextlib import closing
 from copy import copy, deepcopy
 from datetime import timedelta
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -24,16 +25,12 @@ import yaml
 from antimeridian import FixWindingWarning
 from click.testing import CliRunner
 from hypothesis import HealthCheck, settings
-from sqlalchemy import text
+from sqlalchemy import create_engine, make_url, text
 
 import datacube.scripts.cli_app
 import datacube.utils
 from datacube import Datacube
 from datacube.cfg import ODCConfig, psql_url_from_config
-from datacube.drivers.common_psql import drop_schema
-from datacube.drivers.postgis import PostGisDb
-from datacube.drivers.postgis import _core as pgis_core
-from datacube.drivers.postgres import PostgresDb
 from datacube.drivers.postgres import _core as pgres_core
 from datacube.index import index_connect
 from datacube.index.abstract import default_metadata_type_docs
@@ -53,10 +50,12 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from click.testing import Result
+    from sqlalchemy import Engine
 
     from datacube.cfg import ODCEnvironment
+    from datacube.drivers.postgis import PostGisDb
+    from datacube.drivers.postgres import PostgresDb
     from datacube.index import Index
-    from datacube.index.abstract import AbstractIndex
     from datacube.model import Dataset, MetadataType, Product
     from datacube.utils import SimpleDocNav
 
@@ -89,6 +88,92 @@ settings.register_profile(
 settings.load_profile("opendatacube")
 
 EO3_TESTDIR = INTEGRATION_TESTS_DIR / "data" / "eo3"
+
+
+# Test sample data, keyed by the fixture name.
+SAMPLE_METADATA_TYPES = {
+    "ga_metadata_type": INTEGRATION_TESTS_DIR / "extensive-eo-metadata.yaml",
+    "extended_eo3_metadata_type": EO3_TESTDIR / "eo3_landsat_ard.odc-type.yaml",
+    "eo3_sentinel_metadata_type": EO3_TESTDIR / "eo3_sentinel_ard.odc-type.yaml",
+    "eo3_s1_metadata_type": EO3_TESTDIR / "eo3_s1_ard.odc-type.yaml",
+}
+SAMPLE_PRODUCTS = {
+    "ls8_eo3_product": "ard_ls8.odc-product.yaml",
+    "wo_eo3_product": "ga_ls_wo_3.odc-product.yaml",
+    "fc_eo3_product": "ga_ls_fc_3.odc-product.yaml",
+    "africa_s2_eo3_product": "s2_africa_product.yaml",
+    "ga_s2am_ard_3_product": "ga_s2am_ard_3.odc-product.yaml",
+    "ga_s1_product": "ga_s1_vertical_dualpol.odc-product.yaml",
+}
+# In the order they are indexed, so datasets come after their sources.
+SAMPLE_DATASETS = {
+    "ls8_eo3_dataset": (
+        "ls8_dataset.yaml",
+        "s3://dea-public-data/baseline/ga_ls8c_ard_3/090/086/2016/05/12/"
+        "ga_ls8c_ard_3-0-0_090086_2016-05-12_final.stac-item.json",
+    ),
+    "ls8_eo3_dataset2": (
+        "ls8_dataset2.yaml",
+        "s3://dea-public-data/baseline/ga_ls8c_ard_3/090/086/2016/05/28/"
+        "ga_ls8c_ard_3-0-0_090086_2016-05-28_final.stac-item.json",
+    ),
+    "ls8_eo3_dataset3": (
+        "ls8_dataset3.yaml",
+        "s3://dea-public-data/baseline/ga_ls8c_ard_3/101/077/2013/04/04/"
+        "ga_ls8c_ard_3-0-0_101077_2013-04-04_final.stac-item.json",
+    ),
+    "ls8_eo3_dataset4": (
+        "ls8_dataset4.yaml",
+        "s3://dea-public-data/baseline/ga_ls8c_ard_3/101/077/2013/07/21/"
+        "ga_ls8c_ard_3-0-0_101077_2013-07-21_final.stac-item.json",
+    ),
+    "wo_eo3_dataset": (
+        "wo_dataset.yaml",
+        "s3://dea-public-data/derivative/ga_ls_wo_3/1-6-0/090/086/2016/05/12/"
+        "ga_ls_wo_3_090086_2016-05-12_final.stac-item.json",
+    ),
+    "fc_eo3_dataset": (
+        "fc_dataset.yaml",
+        "s3://dea-public-data/derivative/ga_ls_fc_3/1-6-0/090/086/2016/05/12/"
+        "ga_ls_fc_3_090086_2016-05-12_final.stac-item.json",
+    ),
+    "africa_eo3_dataset": (
+        "s2_africa_dataset.yaml",
+        "s3://deafrica-sentinel-2/sentinel-s2-l2a-cogs/37/M/CQ/"
+        "2022/8/S2A_37MCQ_20220808_0_L2A/S2A_37MCQ_20220808_0_L2A.json",
+    ),
+    "africa_eo3_dataset2": (
+        "s2_africa_dataset2.yaml",
+        "s3://deafrica-sentinel-2/sentinel-s2-l2a-cogs/39/M/XR/"
+        "2020/9/S2A_39MXR_20200909_0_L2A/S2A_39MXR_20200909_0_L2A.json",
+    ),
+    "s1_eo3_dataset": (
+        "ga_s1_vertical_dualpol.yaml",
+        "https://deant-data-public-dev.s3.ap-southeast-2.amazonaws.com/"
+        "experimental_for_inland_water_team/s1_rtc_c1/t045_095837_iw1/2020/1/10/metadata.json",
+    ),
+}
+LS5_SCENE_PRODUCTS = (
+    "ls5_satellite_telemetry_data",
+    "ls5_level1_scene",
+    "ls5_nbar_scene",
+    "ls5_nbart_scene",
+    "ls5_pq_scene",
+    "ls5_ledaps_scene",
+)
+SAMPLE_DATA = {
+    "default_metadata_types",
+    "ls8_lvl1_eo3_product",
+    "indexed_ls5_scene_products",
+    *SAMPLE_METADATA_TYPES,
+    *SAMPLE_PRODUCTS,
+    *SAMPLE_DATASETS,
+}
+
+
+def _sample_dataset_doc(name: str) -> tuple[dict, str]:
+    path, uri = SAMPLE_DATASETS[name]
+    return get_eo3_test_data_doc(path), uri
 
 
 def get_eo3_test_data_doc(path: str | Path) -> dict:
@@ -143,114 +228,60 @@ def dataset_with_lineage_doc() -> tuple[dict, str]:
 
 @pytest.fixture
 def eo3_ls8_dataset_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("ls8_dataset.yaml"),
-        "s3://dea-public-data/baseline/ga_ls8c_ard_3/090/086/2016/05/12/"
-        "ga_ls8c_ard_3-0-0_090086_2016-05-12_final.stac-item.json",
-    )
+    return _sample_dataset_doc("ls8_eo3_dataset")
 
 
 @pytest.fixture
 def eo3_ls8_dataset2_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("ls8_dataset2.yaml"),
-        "s3://dea-public-data/baseline/ga_ls8c_ard_3/090/086/2016/05/28/"
-        "ga_ls8c_ard_3-0-0_090086_2016-05-28_final.stac-item.json",
-    )
+    return _sample_dataset_doc("ls8_eo3_dataset2")
 
 
 @pytest.fixture
 def eo3_ls8_dataset3_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("ls8_dataset3.yaml"),
-        "s3://dea-public-data/baseline/ga_ls8c_ard_3/101/077/2013/04/04/"
-        "ga_ls8c_ard_3-0-0_101077_2013-04-04_final.stac-item.json",
-    )
+    return _sample_dataset_doc("ls8_eo3_dataset3")
 
 
 @pytest.fixture
 def eo3_ls8_dataset4_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("ls8_dataset4.yaml"),
-        "s3://dea-public-data/baseline/ga_ls8c_ard_3/101/077/2013/07/21/"
-        "ga_ls8c_ard_3-0-0_101077_2013-07-21_final.stac-item.json",
-    )
+    return _sample_dataset_doc("ls8_eo3_dataset4")
 
 
 @pytest.fixture
 def eo3_wo_dataset_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("wo_dataset.yaml"),
-        "s3://dea-public-data/derivative/ga_ls_wo_3/1-6-0/090/086/2016/05/12/"
-        "ga_ls_wo_3_090086_2016-05-12_final.stac-item.json",
-    )
+    return _sample_dataset_doc("wo_eo3_dataset")
 
 
 @pytest.fixture
 def eo3_fc_dataset_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("fc_dataset.yaml"),
-        "s3://dea-public-data/derivative/ga_ls_fc_3/1-6-0/090/086/2016/05/12/"
-        "ga_ls_fc_3_090086_2016-05-12_final.stac-item.json",
-    )
+    return _sample_dataset_doc("fc_eo3_dataset")
 
 
 @pytest.fixture
 def eo3_africa_dataset_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("s2_africa_dataset.yaml"),
-        "s3://deafrica-sentinel-2/sentinel-s2-l2a-cogs/37/M/CQ/"
-        "2022/8/S2A_37MCQ_20220808_0_L2A/S2A_37MCQ_20220808_0_L2A.json",
-    )
+    return _sample_dataset_doc("africa_eo3_dataset")
 
 
 @pytest.fixture
 def eo3_africa_dataset2_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("s2_africa_dataset2.yaml"),
-        "s3://deafrica-sentinel-2/sentinel-s2-l2a-cogs/39/M/XR/"
-        "2020/9/S2A_39MXR_20200909_0_L2A/S2A_39MXR_20200909_0_L2A.json",
-    )
+    return _sample_dataset_doc("africa_eo3_dataset2")
 
 
 @pytest.fixture
 def s1_dataset_doc() -> tuple[dict, str]:
-    return (
-        get_eo3_test_data_doc("ga_s1_vertical_dualpol.yaml"),
-        "https://deant-data-public-dev.s3.ap-southeast-2.amazonaws.com/"
-        "experimental_for_inland_water_team/s1_rtc_c1/t045_095837_iw1/2020/1/10/metadata.json",
-    )
+    return _sample_dataset_doc("s1_eo3_dataset")
 
 
 @pytest.fixture
 def datasets_with_unembedded_lineage_doc() -> list[tuple[dict, str]]:
     return [
-        (
-            get_eo3_test_data_doc("ls8_dataset.yaml"),
-            "s3://dea-public-data/baseline/ga_ls8c_ard_3/090/086/2016/05/12/"
-            "ga_ls8c_ard_3-0-0_090086_2016-05-12_final.stac-item.json",
-        ),
-        (
-            get_eo3_test_data_doc("wo_dataset.yaml"),
-            "s3://dea-public-data/derivative/ga_ls_wo_3/1-6-0/090/086/2016/05/12/"
-            "ga_ls_wo_3_090086_2016-05-12_final.stac-item.json",
-        ),
+        _sample_dataset_doc("ls8_eo3_dataset"),
+        _sample_dataset_doc("wo_eo3_dataset"),
     ]
 
 
 @pytest.fixture
 def extended_eo3_metadata_type_doc() -> dict:
     return get_eo3_test_data_doc("eo3_landsat_ard.odc-type.yaml")
-
-
-@pytest.fixture
-def eo3_sentinel_metadata_type_doc() -> dict:
-    return get_eo3_test_data_doc("eo3_sentinel_ard.odc-type.yaml")
-
-
-@pytest.fixture
-def eo3_s1_metadata_type_doc() -> dict:
-    return get_eo3_test_data_doc("eo3_s1_ard.odc-type.yaml")
 
 
 @pytest.fixture
@@ -261,26 +292,6 @@ def extended_eo3_product_doc() -> dict:
 @pytest.fixture
 def base_eo3_product_doc() -> dict:
     return get_eo3_test_data_doc("ga_ls_wo_3.odc-product.yaml")
-
-
-@pytest.fixture
-def base_eo3_product2_doc() -> dict:
-    return get_eo3_test_data_doc("ga_ls_fc_3.odc-product.yaml")
-
-
-@pytest.fixture
-def africa_s2_product_doc() -> dict:
-    return get_eo3_test_data_doc("s2_africa_product.yaml")
-
-
-@pytest.fixture
-def s2_ard_product_doc() -> dict:
-    return get_eo3_test_data_doc("ga_s2am_ard_3.odc-product.yaml")
-
-
-@pytest.fixture
-def s1_product_doc() -> dict:
-    return get_eo3_test_data_doc("ga_s1_vertical_dualpol.odc-product.yaml")
 
 
 @pytest.fixture
@@ -381,87 +392,53 @@ def doc_to_ds_no_add(index: Index, product_name: str, ds_doc, ds_path) -> Datase
 
 
 @pytest.fixture
-def extended_eo3_metadata_type(
-    index: Index, extended_eo3_metadata_type_doc
-) -> MetadataType:
-    return index.metadata_types.add(
-        index.metadata_types.from_doc(extended_eo3_metadata_type_doc)
-    )
+def extended_eo3_metadata_type(index: Index) -> MetadataType:
+    return index.metadata_types.get_by_name_unsafe("eo3_landsat_ard")
 
 
 @pytest.fixture
-def eo3_sentinel_metadata_type(
-    index: Index, eo3_sentinel_metadata_type_doc
-) -> MetadataType:
-    return index.metadata_types.add(
-        index.metadata_types.from_doc(eo3_sentinel_metadata_type_doc)
-    )
+def eo3_sentinel_metadata_type(index: Index) -> MetadataType:
+    return index.metadata_types.get_by_name_unsafe("eo3_sentinel_ard")
 
 
 @pytest.fixture
-def eo3_s1_metadata_type(index: Index, eo3_s1_metadata_type_doc) -> MetadataType:
-    return index.metadata_types.add(
-        index.metadata_types.from_doc(eo3_s1_metadata_type_doc)
-    )
+def eo3_s1_metadata_type(index: Index) -> MetadataType:
+    return index.metadata_types.get_by_name_unsafe("eo3_s1_ard")
 
 
 @pytest.fixture
-def ls8_eo3_product(
-    index: Index, extended_eo3_metadata_type, extended_eo3_product_doc
-) -> Product:
-    p = index.products.add_document(extended_eo3_product_doc)
-    assert p is not None
-    return p
+def ls8_eo3_product(index: Index, extended_eo3_metadata_type) -> Product:
+    return index.products.get_by_name_unsafe("ga_ls8c_ard_3")
 
 
 @pytest.fixture
-def ls8_lvl1_eo3_product(
-    index: Index, extended_eo3_metadata_type, extended_eo3_product_doc
-) -> Product:
-    extended_eo3_product_doc["name"] = "ga_ls8c_ard_3_level1"
-    extended_eo3_product_doc["metadata"]["product"]["name"] = "ga_ls8c_ard_3_level1"
-    extended_eo3_product_doc["metadata"]["properties"]["odc:producer"] = "upstream"
-    extended_eo3_product_doc["metadata"]["properties"]["odc:product_family"] = "level1"
-    p = index.products.add_document(extended_eo3_product_doc)
-    assert p is not None
-    return p
+def ls8_lvl1_eo3_product(index: Index, extended_eo3_metadata_type) -> Product:
+    return index.products.get_by_name_unsafe("ga_ls8c_ard_3_level1")
 
 
 @pytest.fixture
-def wo_eo3_product(index: Index, base_eo3_product_doc) -> Product:
-    p = index.products.add_document(base_eo3_product_doc)
-    assert p is not None
-    return p
+def wo_eo3_product(index: Index) -> Product:
+    return index.products.get_by_name_unsafe("ga_ls_wo_3")
 
 
 @pytest.fixture
-def fc_eo3_product(index: Index, base_eo3_product2_doc) -> Product:
-    p = index.products.add_document(base_eo3_product2_doc)
-    assert p is not None
-    return p
+def fc_eo3_product(index: Index) -> Product:
+    return index.products.get_by_name_unsafe("ga_ls_fc_3")
 
 
 @pytest.fixture
-def africa_s2_eo3_product(index: Index, africa_s2_product_doc) -> Product:
-    p = index.products.add_document(africa_s2_product_doc)
-    assert p is not None
-    return p
+def africa_s2_eo3_product(index: Index) -> Product:
+    return index.products.get_by_name_unsafe("s2_l2a")
 
 
 @pytest.fixture
-def ga_s2am_ard_3_product(
-    index: Index, eo3_sentinel_metadata_type, s2_ard_product_doc
-) -> Product:
-    p = index.products.add_document(s2_ard_product_doc)
-    assert p is not None
-    return p
+def ga_s2am_ard_3_product(index: Index, eo3_sentinel_metadata_type) -> Product:
+    return index.products.get_by_name_unsafe("ga_s2am_ard_3")
 
 
 @pytest.fixture
-def ga_s1_product(index: Index, eo3_s1_metadata_type, s1_product_doc) -> Product:
-    p = index.products.add_document(s1_product_doc)
-    assert p is not None
-    return p
+def ga_s1_product(index: Index, eo3_s1_metadata_type) -> Product:
+    return index.products.get_by_name_unsafe("ga_s1_vertical_dualpol")
 
 
 @pytest.fixture
@@ -484,59 +461,51 @@ def eo3_products(
 
 
 @pytest.fixture
-def ls8_eo3_dataset(
-    index: Index, extended_eo3_metadata_type, ls8_eo3_product, eo3_ls8_dataset_doc
-) -> Dataset:
-    return doc_to_ds(index, ls8_eo3_product.name, *eo3_ls8_dataset_doc)
+def ls8_eo3_dataset(index: Index, ls8_eo3_product, eo3_ls8_dataset_doc) -> Dataset:
+    return index.datasets.get_unsafe(eo3_ls8_dataset_doc[0]["id"])
 
 
 @pytest.fixture
-def ls8_eo3_dataset2(
-    index: Index, extended_eo3_metadata_type, ls8_eo3_product, eo3_ls8_dataset2_doc
-) -> Dataset:
-    return doc_to_ds(index, ls8_eo3_product.name, *eo3_ls8_dataset2_doc)
+def ls8_eo3_dataset2(index: Index, ls8_eo3_product, eo3_ls8_dataset2_doc) -> Dataset:
+    return index.datasets.get_unsafe(eo3_ls8_dataset2_doc[0]["id"])
 
 
 @pytest.fixture
-def ls8_eo3_dataset3(
-    index: Index, extended_eo3_metadata_type, ls8_eo3_product, eo3_ls8_dataset3_doc
-) -> Dataset:
-    return doc_to_ds(index, ls8_eo3_product.name, *eo3_ls8_dataset3_doc)
+def ls8_eo3_dataset3(index: Index, ls8_eo3_product, eo3_ls8_dataset3_doc) -> Dataset:
+    return index.datasets.get_unsafe(eo3_ls8_dataset3_doc[0]["id"])
 
 
 @pytest.fixture
-def ls8_eo3_dataset4(
-    index: Index, extended_eo3_metadata_type, ls8_eo3_product, eo3_ls8_dataset4_doc
-) -> Dataset:
-    return doc_to_ds(index, ls8_eo3_product.name, *eo3_ls8_dataset4_doc)
+def ls8_eo3_dataset4(index: Index, ls8_eo3_product, eo3_ls8_dataset4_doc) -> Dataset:
+    return index.datasets.get_unsafe(eo3_ls8_dataset4_doc[0]["id"])
 
 
 @pytest.fixture
 def wo_eo3_dataset(
-    index: Index, wo_eo3_product, eo3_wo_dataset_doc, ls8_eo3_dataset
+    index: Index, wo_eo3_product, ls8_eo3_dataset, eo3_wo_dataset_doc
 ) -> Dataset:
-    return doc_to_ds(index, wo_eo3_product.name, *eo3_wo_dataset_doc)
+    return index.datasets.get_unsafe(eo3_wo_dataset_doc[0]["id"])
 
 
 @pytest.fixture
 def fc_eo3_dataset(
-    index: Index, fc_eo3_product, eo3_fc_dataset_doc, ls8_eo3_dataset
+    index: Index, fc_eo3_product, ls8_eo3_dataset, eo3_fc_dataset_doc
 ) -> Dataset:
-    return doc_to_ds(index, fc_eo3_product.name, *eo3_fc_dataset_doc)
+    return index.datasets.get_unsafe(eo3_fc_dataset_doc[0]["id"])
 
 
 @pytest.fixture
 def africa_eo3_dataset(
     index: Index, africa_s2_eo3_product, eo3_africa_dataset_doc
 ) -> Dataset:
-    return doc_to_ds(index, africa_s2_eo3_product.name, *eo3_africa_dataset_doc)
+    return index.datasets.get_unsafe(eo3_africa_dataset_doc[0]["id"])
 
 
 @pytest.fixture
 def africa_eo3_dataset2(
     index: Index, africa_s2_eo3_product, eo3_africa_dataset2_doc
 ) -> Dataset:
-    return doc_to_ds(index, africa_s2_eo3_product.name, *eo3_africa_dataset2_doc)
+    return index.datasets.get_unsafe(eo3_africa_dataset2_doc[0]["id"])
 
 
 @pytest.fixture
@@ -591,10 +560,8 @@ def ga_s2am_ard3_interim(
 
 
 @pytest.fixture
-def s1_eo3_dataset(
-    index: Index, eo3_s1_metadata_type, ga_s1_product, s1_dataset_doc
-) -> Dataset:
-    return doc_to_ds(index, ga_s1_product.name, *s1_dataset_doc)
+def s1_eo3_dataset(index: Index, ga_s1_product, s1_dataset_doc) -> Dataset:
+    return index.datasets.get_unsafe(s1_dataset_doc[0]["id"])
 
 
 @pytest.fixture
@@ -681,55 +648,151 @@ def in_memory_config(odc_config: ODCConfig) -> ODCEnvironment:
     return odc_config["localmemory"]
 
 
-def reset_db(cfg_env: ODCEnvironment, tz=None) -> PostgresDb | PostGisDb:
-    from urllib.parse import urlparse
-
-    url = psql_url_from_config(cfg_env)
-    url_components = urlparse(url)
-    db_name = url_components.path[1:]
-    if cfg_env._name in ("datacube", "default", "postgres", "datacube3"):
-        db: PostgresDb | PostGisDb = PostgresDb.from_config(
-            cfg_env, application_name="test-run", validate_connection=False
-        )
-        # Drop tables so our tests have a clean db.
-        # with db.begin() as c:  # Creates a new PostgresDbAPI, by passing a new connection to it
-        with db._engine.connect() as connection:
-            drop_schema(connection, pgres_core.SCHEMA_NAME)
-            if tz:
-                connection.execute(
-                    text(f"alter database {db_name} set timezone = {tz!r}")
-                )
-        # We need to run this as well, I think because SQLAlchemy grabs them into it's MetaData,
-        # and attempts to recreate them. WTF TODO FIX
-        remove_postgres_dynamic_indexes()
-    else:
-        db = PostGisDb.from_config(
-            cfg_env, application_name="test-run", validate_connection=False
-        )
-        with db._engine.connect() as connection:
-            drop_schema(connection, pgis_core.SCHEMA_NAME)
-            if tz:
-                connection.execute(
-                    text(f"alter database {db_name} set timezone = {tz!r}")
-                )
-        remove_postgis_dynamic_indexes()
-    return db
+@cache
+def _server_engine(env_name: str) -> Engine:
+    url = make_url(psql_url_from_config(ODCConfig(paths=CONFIG_FILE_PATHS)[env_name]))
+    return create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
 
 
-def cleanup_db(cfg_env: ODCEnvironment, db: PostgresDb | PostGisDb) -> None:
-    with db._engine.connect() as connection:
-        drop_schema(
-            connection,
-            pgres_core.SCHEMA_NAME
-            if cfg_env._name in ("datacube", "default", "postgres", "datacube3")
-            else pgis_core.SCHEMA_NAME,
+def _copy_database(
+    request: pytest.FixtureRequest | pytest.Session,
+    mp: pytest.MonkeyPatch,
+    cfg_env: ODCEnvironment,
+    template: str,
+    tz: str = "UTC",
+) -> tuple[str, Index]:
+    """
+    Create a copy of the template database, and make it the database of the ODC
+    environment. It's dropped at the end of the scope of `request`, which can also be
+    the pytest session.
+
+    The environment reads its configuration on first use, so `cfg_env` must not have
+    been used before.
+
+    :return: The name of the new database, and an index connected to it.
+    """
+    assert not cfg_env._normalised, "The environment has already read its config"
+    engine = _server_engine(cfg_env._name)
+    name = f"datacube_test_{uuid4().hex}"
+
+    def drop() -> None:
+        with engine.connect() as conn:
+            conn.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
+
+    with engine.connect() as conn:
+        conn.execute(
+            text(f"CREATE DATABASE {name} TEMPLATE {template} STRATEGY = FILE_COPY")
         )
-    db.close()
-    # The SQLAlchemy pools belonging to the engine are not garbage collected frequently
-    # enough with the new GC in Python 3.14.0-3.14.4 so postgres runs out of
-    # connections. Trigger a collection manually as workaround.
-    # Python 3.14.5 will contain the same GC as Python 3.13.
-    gc.collect()
+        request.addfinalizer(drop)
+        # Database settings are not copied from the template.
+        conn.execute(text(f"ALTER DATABASE {name} SET timezone TO {tz!r}"))
+    url = engine.url.set(database=name).render_as_string(hide_password=False)
+    mp.setenv(f"ODC_{cfg_env._name.upper()}_DB_URL", url)
+    # SQLAlchemy remembers the dynamic indexes created in other databases, and
+    # `init_db()` would try to create them in this one too.
+    remove_postgres_dynamic_indexes()
+    # The database isn't initialised yet when copying `template1`.
+    return name, index_connect(cfg_env, validate_connection=False)
+
+
+@pytest.fixture(scope="session")
+def template_databases(request: pytest.FixtureRequest) -> dict[tuple[str, bool], str]:
+    """
+    Initialising a database is slow, so it's only done once per index driver, with and
+    without the default metadata types. Each test gets its own copy of one of these
+    databases, which it can freely modify.
+
+    :return: Database names, keyed by ODC environment name and whether the database
+        has the default metadata types. The psycopg 2 environments use the same
+        databases as their psycopg 3 counterparts.
+    """
+    databases = {}
+    for env_name in ("datacube3", "postgis3"):
+        for default_types in (True, False):
+            with pytest.MonkeyPatch.context() as mp:
+                cfg_env = ODCConfig(paths=CONFIG_FILE_PATHS)[env_name]
+                name, index = _copy_database(request, mp, cfg_env, "template1")
+                index.init_db(with_default_types=default_types)
+                index.close()
+            databases[env_name, default_types] = name
+            databases[env_name.removesuffix("3"), default_types] = name
+    return databases
+
+
+@pytest.fixture(scope="session")
+def sample_data_databases() -> dict[tuple, str]:
+    """The template databases with sample data, see `_sample_data_template`."""
+    return {}
+
+
+def _sample_data_template(
+    request: pytest.FixtureRequest,
+    template_databases: dict[tuple[str, bool], str],
+    sample_data_databases: dict[tuple, str],
+    env_name: str,
+    names: Iterable[str],
+    tz: str = "UTC",
+) -> str:
+    """
+    Indexing the sample data is slow, so it's only done once for each combination of
+    index driver, timezone and sample data, the first time a test needs it.
+
+    :param names: The sample data to include, other names are ignored.
+    :return: The name of a template database with the sample data.
+    """
+    sample_data = SAMPLE_DATA.intersection(names)
+    if "default_metadata_types" in sample_data:
+        # `init_db()` already added these, but postgis also needs the sample EO3 one.
+        sample_data.remove("default_metadata_types")
+        if env_name.startswith("postgis"):
+            sample_data.add("extended_eo3_metadata_type")
+    template = template_databases[env_name, True]
+    if not sample_data:
+        return template
+    # Create a psycopg3 environment (their names all end with 3) regardless of input.
+    env_name = env_name.removesuffix("3") + "3"
+    key = (env_name, tz, frozenset(sample_data))
+    if key in sample_data_databases:
+        return sample_data_databases[key]
+
+    with pytest.MonkeyPatch.context() as mp:
+        cfg_env = ODCConfig(paths=CONFIG_FILE_PATHS)[env_name]
+        # Later tests use the template too, so keep it for the whole session.
+        database, index = _copy_database(request.session, mp, cfg_env, template, tz)
+        try:
+            metadata_types = [
+                path
+                for name, path in SAMPLE_METADATA_TYPES.items()
+                if name in sample_data
+            ]
+            for path in metadata_types:
+                _, doc = next(iter(read_documents(path)))
+                index.metadata_types.add(index.metadata_types.from_doc(doc))
+            for name, product_path in SAMPLE_PRODUCTS.items():
+                if name in sample_data:
+                    index.products.add_document(get_eo3_test_data_doc(product_path))
+            if "ls8_lvl1_eo3_product" in sample_data:
+                doc = get_eo3_test_data_doc(SAMPLE_PRODUCTS["ls8_eo3_product"])
+                doc["name"] = "ga_ls8c_ard_3_level1"
+                doc["metadata"]["product"]["name"] = "ga_ls8c_ard_3_level1"
+                doc["metadata"]["properties"]["odc:producer"] = "upstream"
+                doc["metadata"]["properties"]["odc:product_family"] = "level1"
+                index.products.add_document(doc)
+            if "indexed_ls5_scene_products" in sample_data:
+                for doc in load_test_products(
+                    CONFIG_SAMPLES / "dataset_types" / "ls5_scenes.yaml",
+                    # Use a larger metadata type with a more diverse set of field types.
+                    metadata_type=index.metadata_types.get_by_name_unsafe("eo_full"),
+                ):
+                    index.products.add_document(doc)
+            for name in SAMPLE_DATASETS:
+                if name in sample_data:
+                    doc, uri = _sample_dataset_doc(name)
+                    doc_to_ds(index, doc["product"]["name"], doc, uri)
+        finally:
+            index.close()
+    sample_data_databases[key] = database
+    return database
 
 
 @pytest.fixture(params=["America/Los_Angeles", "UTC"])
@@ -739,106 +802,99 @@ def db_tz(request) -> str:
 
 @pytest.fixture
 def uninitialised_postgres_db(
-    cfg_env: ODCEnvironment, db_tz: str
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    cfg_env: ODCEnvironment,
+    db_tz: str,
 ) -> Generator[PostgresDb | PostGisDb]:
     """
     Return a connection to an empty PostgreSQL or PostGIS database
     """
-    # Setup
-    db = reset_db(cfg_env, db_tz)
-
-    yield db
-
-    # Cleanup
-    cleanup_db(cfg_env, db)
-
-
-@pytest.fixture
-def uninitialised_postgres_db_pair(
-    cfg_env_pair: tuple[ODCEnvironment, ...],
-) -> Generator[tuple[PostgresDb | PostGisDb, ...]]:
-    """
-    Return a pair of connections to empty PostgreSQL or PostGIS databases
-    """
-    dbs = tuple(reset_db(cfg_env) for cfg_env in cfg_env_pair)
-
-    yield dbs
-
-    for local_cfg, db in zip(cfg_env_pair, dbs):
-        cleanup_db(local_cfg, db)
+    _, index = _copy_database(request, monkeypatch, cfg_env, "template1", db_tz)
+    yield index._db  # type: ignore[attr-defined]
+    index.close()
 
 
 @pytest.fixture
 def index(
-    cfg_env: ODCEnvironment, uninitialised_postgres_db: PostGisDb | PostgresDb
-) -> Generator[AbstractIndex]:
-    index = index_connect(cfg_env, validate_connection=False)
-    index.init_db()
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    cfg_env: ODCEnvironment,
+    template_databases: dict[tuple[str, bool], str],
+    sample_data_databases: dict[tuple, str],
+    db_tz: str,
+) -> Generator[Index]:
+    """
+    An index in the test's own database, with the sample data (see `SAMPLE_DATA`) of
+    all fixtures the test uses.
+    """
+    template = _sample_data_template(
+        request,
+        template_databases,
+        sample_data_databases,
+        cfg_env._name,
+        request.fixturenames,
+        db_tz,
+    )
+    _, index = _copy_database(request, monkeypatch, cfg_env, template, db_tz)
     yield index
-    del index
+    index.close()
 
 
 @pytest.fixture
 def index_pair_populated_empty(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
     cfg_env_pair: tuple[ODCEnvironment, ...],
-    uninitialised_postgres_db_pair,
-    extended_eo3_metadata_type_doc,
-    base_eo3_product_doc,
-    extended_eo3_product_doc,
-    africa_s2_product_doc,
-    eo3_ls8_dataset_doc,
-    eo3_ls8_dataset2_doc,
-    eo3_ls8_dataset3_doc,
-    eo3_ls8_dataset4_doc,
-    eo3_wo_dataset_doc,
-    eo3_africa_dataset_doc,
-    eo3_africa_dataset2_doc,
+    template_databases: dict[tuple[str, bool], str],
+    sample_data_databases: dict[tuple, str],
 ) -> Generator[tuple]:
     populated_cfg, empty_cfg = cfg_env_pair
-    populated_idx = index_connect(populated_cfg, validate_connection=False)
-    empty_idx = index_connect(empty_cfg, validate_connection=False)
-    populated_idx.init_db()
-    empty_idx.init_db(with_default_types=False)
-    assert list(empty_idx.products.get_all()) == []
-    assert list(populated_idx.products.get_all()) == []
-    # Populate the populated index
-    populated_idx.metadata_types.add(
-        populated_idx.metadata_types.from_doc(extended_eo3_metadata_type_doc)
+    populated_template = _sample_data_template(
+        request,
+        template_databases,
+        sample_data_databases,
+        populated_cfg._name,
+        (
+            "extended_eo3_metadata_type",
+            "wo_eo3_product",
+            "ls8_eo3_product",
+            "africa_s2_eo3_product",
+            "ls8_eo3_dataset",
+            "ls8_eo3_dataset2",
+            "ls8_eo3_dataset3",
+            "ls8_eo3_dataset4",
+            "wo_eo3_dataset",
+            "africa_eo3_dataset",
+            "africa_eo3_dataset2",
+        ),
     )
-    for prod_doc in (
-        base_eo3_product_doc,
-        extended_eo3_product_doc,
-        africa_s2_product_doc,
-    ):
-        populated_idx.products.add_document(prod_doc)
-    for ds_doc, ds_path in (
-        eo3_ls8_dataset_doc,
-        eo3_ls8_dataset2_doc,
-        eo3_ls8_dataset3_doc,
-        eo3_ls8_dataset4_doc,
-        eo3_wo_dataset_doc,
-        eo3_africa_dataset_doc,
-        eo3_africa_dataset2_doc,
-    ):
-        doc_to_ds(populated_idx, ds_doc["product"]["name"], ds_doc, ds_path)
-    assert list(populated_idx.products.get_all()) != list(empty_idx.products.get_all())
-    assert list(empty_idx.products.get_all()) == []
-    assert list(populated_idx.products.get_all()) != []
+    _, populated_idx = _copy_database(
+        request, monkeypatch, populated_cfg, populated_template
+    )
+    with closing(populated_idx):
+        _, empty_idx = _copy_database(
+            request, monkeypatch, empty_cfg, template_databases[empty_cfg._name, False]
+        )
+        with closing(empty_idx):
+            assert list(empty_idx.products.get_all()) == []
+            assert list(populated_idx.products.get_all()) != []
 
-    yield populated_idx, empty_idx
-
-    del populated_idx
-    del empty_idx
+            yield populated_idx, empty_idx
 
 
 @pytest.fixture
 def index_empty(
-    cfg_env: ODCEnvironment, uninitialised_postgres_db: PostGisDb | PostgresDb
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    cfg_env: ODCEnvironment,
+    template_databases: dict[tuple[str, bool], str],
+    db_tz: str,
 ) -> Generator[Index]:
-    index = index_connect(cfg_env, validate_connection=False)
-    index.init_db(with_default_types=False)
+    template = template_databases[cfg_env._name, False]
+    _, index = _copy_database(request, monkeypatch, cfg_env, template, db_tz)
     yield index
-    del index
+    index.close()
 
 
 def remove_postgres_dynamic_indexes() -> None:
@@ -854,16 +910,6 @@ def remove_postgres_dynamic_indexes() -> None:
                 if i.name is not None and not i.name.startswith("dix_")
             ]
         )
-
-
-def remove_postgis_dynamic_indexes() -> None:
-    """
-    Clear any dynamically created postgis indexes from the schema.
-    """
-    # Our normal indexes start with "ix_", dynamic indexes with "dix_"
-    # for table in pgis_core.METADATA.tables.values():
-    #    table.indexes.intersection_update([i for i in table.indexes if not i.name.startswith('dix_')])
-    # Dynamic indexes disabled.
 
 
 @pytest.fixture
@@ -1021,13 +1067,6 @@ def default_metadata_type_doc() -> dict:
 
 
 @pytest.fixture
-def eo3_metadata_type_docs(
-    eo3_base_metadata_type_doc, extended_eo3_metadata_type_doc
-) -> list:
-    return [eo3_base_metadata_type_doc, extended_eo3_metadata_type_doc]
-
-
-@pytest.fixture
 def eo3_base_metadata_type_doc():
     return next(doc for doc in default_metadata_type_docs() if doc["name"] == "eo3")
 
@@ -1046,23 +1085,14 @@ def ga_metadata_type_doc() -> dict:
 
 
 @pytest.fixture
-def default_metadata_types(
-    index: Index, eo3_metadata_type_docs
-) -> Iterable[MetadataType]:
-    """Inserts the default metadata types into the Index"""
-    type_docs = (
-        default_metadata_type_docs()
-        if index.supports_legacy
-        else eo3_metadata_type_docs
-    )
-    for d in type_docs:
-        index.metadata_types.add(index.metadata_types.from_doc(d))
+def default_metadata_types(index: Index) -> Iterable[MetadataType]:
+    """The default metadata types, and for postgis also the sample EO3 one."""
     return index.metadata_types.get_all()
 
 
 @pytest.fixture
-def ga_metadata_type(index: Index, ga_metadata_type_doc) -> MetadataType:
-    return index.metadata_types.add(index.metadata_types.from_doc(ga_metadata_type_doc))
+def ga_metadata_type(index: Index) -> MetadataType:
+    return index.metadata_types.get_by_name_unsafe("eo_full")
 
 
 @pytest.fixture
@@ -1081,20 +1111,8 @@ def telemetry_metadata_type(index: Index, default_metadata_types) -> MetadataTyp
 
 @pytest.fixture
 def indexed_ls5_scene_products(index: Index, ga_metadata_type) -> list[Product]:
-    """Add Landsat 5 scene Products into the Index"""
-    products = load_test_products(
-        CONFIG_SAMPLES / "dataset_types" / "ls5_scenes.yaml",
-        # Use our larger metadata type with a more diverse set of field types.
-        metadata_type=ga_metadata_type,
-    )
-
-    types = []
-    for product in products:
-        p = index.products.add_document(product)
-        assert p is not None
-        types.append(p)
-
-    return types
+    """The Landsat 5 scene Products in the Index"""
+    return [index.products.get_by_name_unsafe(name) for name in LS5_SCENE_PRODUCTS]
 
 
 @pytest.fixture
