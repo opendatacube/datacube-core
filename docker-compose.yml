@@ -46,7 +46,7 @@ services:
       - ./docker/assets/create-pg-databases.sh:/docker-entrypoint-initdb.d/create-pg-databases.sh
       - type: tmpfs
         target: /var/lib/postgresql
-    command: -c fsync=off -c full_page_writes=off -c synchronous_commit=off
+    command: -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c shared_preload_libraries=postgis-3
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "postgres", "-q", "--port", "35432", "-d", "pgintegration", "-U", "opendatacube"]
       timeout: 45s
