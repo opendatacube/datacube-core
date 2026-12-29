@@ -695,10 +695,9 @@ class MetadataType:
         }
 
     def __setstate__(self, state: Mapping[str, Any]) -> None:
-        self.definition = state["definition"]
-        self.id = state["id"]
-        self.search_field_extractor = state["search_field_extractor"]
-        self.dataset_fields = self.search_field_extractor(self.definition)
+        self.__init__(  # type: ignore[misc]
+            state["definition"], state["search_field_extractor"], state["id"]
+        )
 
     @override
     def __eq__(self, other: Any) -> bool:
