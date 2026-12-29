@@ -11,6 +11,7 @@ from datacube.utils.masking import (
     create_mask_value,
     describe_variable_flags,
     list_flag_names,
+    make_mask,
     mask_invalid_data,
     mask_to_dict,
     valid_data_mask,
@@ -97,6 +98,23 @@ def test_ga_good_pixel(simple_var) -> None:
     bits_def = simple_var.flags_definition
 
     assert create_mask_value(bits_def, ga_good_pixel=True) == (16383, 16383)
+
+
+def test_make_mask(simple_var: DataArray) -> None:
+    pixels = DataArray(
+        [[0, 256], [512, 769]], dims=("y", "x"), name="pixels", attrs=simple_var.attrs
+    )
+
+    mask1 = make_mask(pixels, contiguous=True)
+    assert mask1.dtype == bool
+    np.testing.assert_array_equal(mask1, [[False, True], [False, True]])
+
+    mask2 = make_mask(pixels, contiguous=True, land_sea="land")
+    np.testing.assert_array_equal(mask2, [[False, False], [False, True]])
+
+    mask3 = make_mask(pixels.to_dataset(), contiguous=False)
+    assert isinstance(mask3, Dataset)
+    np.testing.assert_array_equal(mask3.pixels, [[True, False], [True, False]])
 
 
 def test_describe_flags(simple_var) -> None:

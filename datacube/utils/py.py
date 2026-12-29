@@ -20,6 +20,12 @@ if TYPE_CHECKING:
 _LOG: logging.Logger = logging.getLogger(__name__)
 
 
+@deprecat(
+    reason="This function is deprecated and will be removed in 2.0. "
+    "Please use importlib.import_module and getattr instead.",
+    version="1.9.24",
+    category=ODC2DeprecationWarning,
+)
 def import_function(func_ref: str) -> Callable:
     """
     Import a function available in the python path.
