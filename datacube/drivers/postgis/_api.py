@@ -350,25 +350,23 @@ class PostgisDbAPI:
         )
         return ret.rowcount > 0
 
-    def insert_dataset_bulk(self, values: Sequence[dict[str, Any]]) -> tuple[int, int]:
-        requested = len(values)
+    def insert_dataset_bulk(self, values: Sequence[dict[str, Any]]) -> set[uuid.UUID]:
         inserted = set(
             self.execute(
                 insert(Dataset)
                 .values(values)
                 .on_conflict_do_nothing(index_elements=[Dataset.id])
                 .returning(Dataset.id)
-            )
+            ).scalars()
         )
-        count = len(inserted)
-        if requested - count:
+        if len(inserted) < len(values):
             missing = [str(id_) for v in values if (id_ := v.get("id")) not in inserted]
             plural = len(missing) > 1
             _LOG.warning(
                 f"Dataset{'s' if plural else ''} {', '.join(missing)} "
                 f"{'are' if plural else 'is'} already in the database"
             )
-        return count, requested - count
+        return inserted
 
     def update_dataset(self, metadata_doc, dataset_id, product_id) -> bool:
         """
