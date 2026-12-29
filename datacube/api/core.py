@@ -1284,7 +1284,7 @@ def per_band_load_data_settings(
 
     if resampling is not None:
         measurements = [
-            with_resampling(m, resampling, default=resampling.get("*"))
+            with_resampling(m, resampling, default=resampling.get("*", "nearest"))
             for m in measurements
         ]
 
