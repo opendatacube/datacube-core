@@ -16,8 +16,8 @@ import yaml.resolver
 from click import echo, style
 
 from datacube.ui import click as ui
-from datacube.ui.click import cli, exit_on_empty_file, print_help_msg
-from datacube.utils import InvalidDocException, json, read_documents
+from datacube.ui.click import cli, print_help_msg, read_documents_or_exit
+from datacube.utils import InvalidDocException, json
 from datacube.utils.serialise import SafeDatacubeDumper
 
 TYPE_CHECKING = False
@@ -49,8 +49,7 @@ def add_products(index: Index, allow_exclusive_lock: bool, files: list) -> None:
         print_help_msg(add_products)
         sys.exit(1)
 
-    docs = list(read_documents(*files))
-    exit_on_empty_file(docs)
+    docs = read_documents_or_exit(files)
 
     def on_ctrlc(sig, frame) -> None:
         echo("""Can not abort `product add` without leaving database in bad state.
@@ -115,8 +114,7 @@ def update_products(
         print_help_msg(update_products)
         sys.exit(1)
 
-    docs = list(read_documents(*files))
-    exit_on_empty_file(docs)
+    docs = read_documents_or_exit(files)
     failures = 0
     for descriptor_path, parsed_doc in docs:
         try:

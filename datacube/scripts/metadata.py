@@ -12,8 +12,8 @@ import yaml
 from click import echo, style
 
 from datacube.ui import click as ui
-from datacube.ui.click import cli, exit_on_empty_file, print_help_msg
-from datacube.utils import InvalidDocException, json, read_documents
+from datacube.ui.click import cli, print_help_msg, read_documents_or_exit
+from datacube.utils import InvalidDocException, json
 from datacube.utils.serialise import SafeDatacubeDumper
 
 TYPE_CHECKING = False
@@ -45,8 +45,7 @@ def add_metadata_types(index: Index, allow_exclusive_lock: bool, files: list) ->
         print_help_msg(add_metadata_types)
         sys.exit(1)
 
-    docs = list(read_documents(*files))
-    exit_on_empty_file(docs)
+    docs = read_documents_or_exit(files)
 
     for descriptor_path, parsed_doc in docs:
         try:
@@ -93,8 +92,7 @@ def update_metadata_types(
         print_help_msg(update_metadata_types)
         sys.exit(1)
 
-    docs = list(read_documents(*files))
-    exit_on_empty_file(docs)
+    docs = read_documents_or_exit(files)
     for descriptor_path, parsed_doc in docs:
         try:
             type_ = index.metadata_types.from_doc(parsed_doc)

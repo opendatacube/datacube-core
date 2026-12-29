@@ -26,10 +26,11 @@ from datacube.cfg import ConfigException, ODCConfig
 from datacube.index import index_connect
 from datacube.index.exceptions import IndexSetupError, NoIndexError
 from datacube.ui.expression import parse_expressions
+from datacube.utils import InvalidDocException, read_documents
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from click import Command
@@ -463,3 +464,18 @@ def exit_on_empty_file(read_files_list: list) -> None:
     if len(read_files_list) == 0:
         click.echo("All files are empty, exit", err=True)
         sys.exit(1)
+
+
+def read_documents_or_exit(files: Iterable[str]) -> list[tuple[str, dict]]:
+    """
+    Read all documents in the given files or URLs in a CLI app
+
+    Exit with an error message if a file can't be read, or if all files are empty.
+    """
+    try:
+        docs = list(read_documents(*files))
+    except InvalidDocException as e:
+        handle_exception("%s", e)
+        return []
+    exit_on_empty_file(docs)
+    return docs
