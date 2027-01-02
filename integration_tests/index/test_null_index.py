@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import pytest
@@ -34,6 +34,22 @@ def test_init_null(null_config: ODCEnvironment) -> None:
     with Datacube(env=null_config, validate_connection=True) as dc:
         assert dc.index.url == "null"
         assert dc.index.environment.index_driver == "null"
+
+
+def test_null_index_context_manager(null_config: ODCEnvironment) -> None:
+    from datacube.index import index_connect
+
+    index = index_connect(null_config, validate_connection=True)
+    with patch.object(index, "close") as close:
+        with index as entered:
+            assert entered is index
+            close.assert_not_called()
+        close.assert_called_once_with()
+
+        # Errors raised in the block are passed on
+        with pytest.raises(KeyError), index:
+            raise KeyError("test")
+        assert close.call_count == 2
 
 
 def test_null_user_resource(null_config: ODCEnvironment) -> None:
